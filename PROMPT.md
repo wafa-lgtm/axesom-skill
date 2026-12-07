@@ -30,10 +30,17 @@ I need you to generate a complete gamified revision platform for my course.
    - **advanced**: Advanced - the chapters on steroids, full proofs,
      edge cases, advanced exercises
 
-4. Every module must have exactly 18-20 steps:
-   - 3-5 info steps (the lesson content, broken down into digestible parts)
-   - 5 quiz steps (knowledge check, 3 options each)
-   - 10 exam steps (timed exercises, 30 seconds, 3 options each)
+4. Follow the learning design in `LEARNING_DESIGN.md`. Every module must have:
+   - 2-4 objectives (what I can do afterwards, observable verbs)
+   - 3-5 info steps (one idea each, concrete example first, then the rule)
+   - 1-2 worked examples (type "example", solved step by step)
+   - 5 quiz steps (retrieval right after the teaching, 3 options each)
+   - 10 exam steps (timed, 30 seconds, 3 options each; from the 2nd module on,
+     2 of them reuse an earlier module)
+   - an explanation on every question: why the answer is right, and the
+     mistake behind each wrong option
+   - wrong options that come from real, common mistakes
+   Solve every question again yourself before writing its answer index.
 
 5. **CRITICAL: The content MUST be extremely rich and detailed.** 
    - DO NOT output one-liners. 
@@ -94,8 +101,10 @@ I need you to generate a complete gamified revision platform for my course.
 Before outputting the conf file, verify:
 
 - [ ] All 4 course modes have modules
-- [ ] Every module has 18-20 steps (3-5 info + 5 quiz + 10 exam)
-- [ ] All quiz/exam steps have exactly 3 options
+- [ ] Every module has 2-4 objectives, 3-5 info steps, 1-2 worked examples, 5 quizzes, 10 exams
+- [ ] All quiz/exam steps have exactly 3 distinct options and an explanation
+- [ ] Wrong options come from real mistakes; right answers are spread over positions 0, 1, 2
+- [ ] Every answer was checked by solving the question again
 - [ ] All `answer` values are valid indices (0, 1, or 2)
 - [ ] All exam steps have `timeLimit: 30`
 - [ ] Module titles are 2-3 words max

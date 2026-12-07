@@ -32,13 +32,19 @@ function loadCourseConfig() {
         id: mod.id || `${mode}-${mi + 1}`,
         title: mod.title || `Module ${mi + 1}`,
         icon: mod.icon || 'book-open',
+        objectives: Array.isArray(mod.objectives) ? mod.objectives : [],
         steps: mod.steps.filter((step, si) => {
           const where = `${mode} > "${mod.title || mi}" > step ${si + 1}`;
-          if (!step || !['info', 'quiz', 'exam'].includes(step.type)) {
+          if (!step || !['info', 'example', 'quiz', 'exam'].includes(step.type)) {
             problems.push(`${where}: unknown type "${step && step.type}", skipped`);
             return false;
           }
           if (step.type === 'info') return true;
+          if (step.type === 'example') {
+            const ok = step.problem && Array.isArray(step.solution) && step.solution.length > 0;
+            if (!ok) problems.push(`${where}: worked example needs a problem and a solution array, skipped`);
+            return ok;
+          }
           const opts = step.options;
           const validAnswer = Array.isArray(opts) && Number.isInteger(step.answer) && step.answer >= 0 && step.answer < opts.length;
           if (!step.question || !Array.isArray(opts) || opts.length < 2 || !validAnswer) {
@@ -82,10 +88,10 @@ let hearts = 5;
 let profilePic = "";
 let isNavCollapsed = false;
 let claimedChests = {};
+let reviews = {}; // "mode:moduleId" -> { box, due: 'YYYY-MM-DD' }
 
 // Lesson State
 let currentModuleIndex = -1;
-let currentStepIndex = 0;
 let quizAnswered = false;
 let selectedOption = null;
 
@@ -127,6 +133,7 @@ function init() {
     profilePic = p.profilePic || "";
     isNavCollapsed = !!p.isNavCollapsed;
     claimedChests = p.claimedChests || {};
+    reviews = p.reviews || {};
   }
   
   // A streak only survives if the student studied today or yesterday
@@ -161,7 +168,7 @@ function saveState() {
   localStorage.setItem('axes_state', JSON.stringify({
     unlockedIndices, currentModeStr, unlockedIndex, streak, totalXP, correctAnswers, totalAnswers,
     userName, isLight, colorTheme, customColor, hearts, maxHearts,
-    profilePic, isNavCollapsed, lastStudyDate, claimedChests
+    profilePic, isNavCollapsed, lastStudyDate, claimedChests, reviews
   }));
   updateAllStats();
 }
@@ -590,6 +597,8 @@ function renderMap() {
   svg.classList.add('map-path');
   canvas.appendChild(svg);
 
+  canvas.appendChild(reviewCard());
+
   const islands = getIslands();
   let stop = 0; // position along the path, used for the wave
   islands.forEach((isl, ii) => {
@@ -669,6 +678,28 @@ function renderMap() {
 }
 
 // Draws the winding trail behind the nodes: solid up to the current lesson, dashed after it.
+// Spaced review: shown above the islands once a lesson has been finished
+function reviewCard() {
+  const card = document.createElement('div');
+  const due = dueReviews();
+  const next = nextReviewDate();
+  if (!due.length && !next) { card.style.display = 'none'; return card; }
+  if (due.length) {
+    card.className = 'review-card due';
+    card.innerHTML = `<div class="review-icon"><i data-lucide="rotate-ccw"></i></div>
+      <div class="review-text"><div class="review-title">Review time</div>
+      <div class="review-sub">${due.length} lesson${due.length > 1 ? 's' : ''} to refresh, mixed together</div></div>
+      <button class="btn review-btn" onclick="startReview()">REVIEW</button>`;
+  } else {
+    const days = daysBetween(todayKey(), next);
+    card.className = 'review-card';
+    card.innerHTML = `<div class="review-icon"><i data-lucide="calendar-clock"></i></div>
+      <div class="review-text"><div class="review-title">Next review ${days <= 1 ? 'tomorrow' : `in ${days} days`}</div>
+      <div class="review-sub">Coming back after a break makes it stick</div></div>`;
+  }
+  return card;
+}
+
 function drawMapPath() {
   const canvas = document.getElementById('map-canvas');
   const svg = canvas && canvas.querySelector('.map-path');
@@ -788,11 +819,73 @@ function downloadShareCard() {
 
 // ============================================
 // LESSON ENGINE
+// A lesson is a queue of items. Wrong answers go back to the end of the
+// queue (retrieval until correct, a.k.a. mastery), and options are shuffled
+// so the position of the right answer cannot be learned.
+// Review sessions use the same engine with questions from several modules.
 // ============================================
+let lesson = null; // { kind: 'lesson'|'review', queue: [...], pos, results: {} }
+let optionOrder = []; // display position -> original option index
+let exampleReveal = 0; // revealed solution steps of a worked example
+
+const REVIEW_DAYS = [1, 3, 7, 16, 35]; // expanding intervals (Leitner boxes)
+const REVIEW_SIZE = 12;
+
+function shuffled(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function currentItem() { return lesson && lesson.queue[lesson.pos]; }
+function itemStep(item) { return item.step; }
+
 function startLesson(modIdx) {
   if (hearts <= 0) { document.getElementById('game-over').style.display = 'flex'; return; }
+  const mod = courseData[modIdx];
   currentModuleIndex = modIdx;
-  currentStepIndex = 0;
+  const queue = [];
+  if (Array.isArray(mod.objectives) && mod.objectives.length) queue.push({ kind: 'intro', mod, mode: currentModeStr });
+  mod.steps.forEach((step, i) => queue.push({ kind: 'step', step, mod, mode: currentModeStr, key: `${currentModeStr}:${mod.id}`, idx: i }));
+  lesson = { kind: 'lesson', queue, pos: 0, total: queue.length, results: {} };
+  openLessonView();
+}
+
+// Mixed review of questions from modules that are due today (spacing + interleaving)
+function dueReviews() {
+  const today = todayKey();
+  const due = [];
+  MODES.forEach(m => (window.allCourseData[m] || []).forEach(mod => {
+    const r = reviews[`${m}:${mod.id}`];
+    if (r && r.due <= today) due.push({ mode: m, mod });
+  }));
+  return due;
+}
+
+function nextReviewDate() {
+  const dates = Object.values(reviews).map(r => r.due).sort();
+  return dates[0] || null;
+}
+
+function startReview() {
+  const due = dueReviews();
+  if (!due.length) return;
+  // Take questions from each due module in turn, then shuffle them together
+  const pools = due.map(d => shuffled(d.mod.steps.filter(s => s.type === 'quiz' || s.type === 'exam'))
+    .map(step => ({ kind: 'step', step, mod: d.mod, mode: d.mode, key: `${d.mode}:${d.mod.id}`, review: true })));
+  const picked = [];
+  while (picked.length < REVIEW_SIZE && pools.some(p => p.length)) {
+    pools.forEach(p => { if (p.length && picked.length < REVIEW_SIZE) picked.push(p.shift()); });
+  }
+  lesson = { kind: 'review', queue: shuffled(picked), pos: 0, total: picked.length, results: {} };
+  currentModuleIndex = -1;
+  openLessonView();
+}
+
+function openLessonView() {
   document.getElementById('view-lesson').style.display = 'flex';
   renderHealthBar('lesson-health');
   renderStep();
@@ -802,6 +895,7 @@ function closeLesson() {
   if (examTimer) { clearInterval(examTimer); examTimer = null; }
   document.getElementById('timer-container').style.display = 'none';
   document.getElementById('view-lesson').style.display = 'none';
+  lesson = null;
   renderMap();
 }
 
@@ -813,24 +907,39 @@ function closeGameOver() {
   renderHealthBar('lesson-health');
 }
 
-function renderStep() {
-  const mod = courseData[currentModuleIndex];
+function scheduleReview(key, passed) {
+  const r = reviews[key];
+  const box = !r ? 0 : (passed ? Math.min(r.box + 1, REVIEW_DAYS.length - 1) : 0);
+  const d = new Date();
+  d.setDate(d.getDate() + REVIEW_DAYS[box]);
+  reviews[key] = { box, due: todayKey(d) };
+  return REVIEW_DAYS[box];
+}
 
-  if (currentStepIndex >= mod.steps.length) {
+function finishLesson() {
+  if (examTimer) { clearInterval(examTimer); examTimer = null; }
+  document.getElementById('timer-container').style.display = 'none';
+  let message;
+  if (lesson.kind === 'lesson') {
     if (currentModuleIndex === unlockedIndex) unlockedIndex++;
-    recordStudyDay();
     totalXP += 10;
-    if (examTimer) { clearInterval(examTimer); examTimer = null; }
-    document.getElementById('timer-container').style.display = 'none';
-    saveState();
-    closeLesson();
-    return;
+    const key = `${currentModeStr}:${courseData[currentModuleIndex].id}`;
+    // First pass schedules the first review; later passes count as a review
+    const days = scheduleReview(key, true);
+    message = `Lesson complete. Review in ${days} day${days > 1 ? 's' : ''}.`;
+  } else {
+    // A module passes its review when at least 80% of its first tries were right
+    Object.entries(lesson.results).forEach(([key, r]) => scheduleReview(key, r.right / (r.right + r.wrong) >= 0.8));
+    totalXP += 15;
+    message = 'Review done: +15 XP';
   }
+  recordStudyDay();
+  saveState();
+  closeLesson();
+  showToast('check-circle', message);
+}
 
-  const step = mod.steps[currentStepIndex];
-  const pct = Math.round((currentStepIndex / mod.steps.length) * 100);
-  progressBar.style.width = `${pct}%`;
-
+function resetFooter() {
   lessonFooter.style.backgroundColor = '';
   lessonFooter.style.borderTopColor = '';
   feedbackMsg.style.display = 'none';
@@ -839,76 +948,105 @@ function renderStep() {
   actionBtn.style.backgroundColor = '';
   actionBtn.style.borderBottomColor = '';
   actionBtn.style.color = '';
+}
+
+function renderStep() {
+  if (!lesson) return;
+  if (lesson.pos >= lesson.queue.length) { finishLesson(); return; }
+
+  const item = currentItem();
+  const mod = item.mod;
+  progressBar.style.width = `${Math.round((lesson.pos / lesson.queue.length) * 100)}%`;
+  resetFooter();
+  document.getElementById('timer-container').style.display = 'none';
+  if (examTimer) { clearInterval(examTimer); examTimer = null; }
 
   stepContent.innerHTML = '';
   const wrapper = document.createElement('div');
   wrapper.style.animation = 'slideIn 0.3s forwards';
+  const iconHtml = `<div class="step-icon"><div><i data-lucide="${safeIcon(mod.icon)}"></i></div></div>`;
+  const tag = item.review ? `<div class="step-tag">Review: ${MODE_LABELS[item.mode]} / ${mod.title}</div>`
+    : (item.retry ? `<div class="step-tag retry">Try this one again</div>` : '');
 
-  const iconHtml = `<div style="text-align:center; margin-bottom: 1.5rem;"><div style="display:inline-flex;align-items:center;justify-content:center;width:80px;height:80px;border-radius:50%;background:color-mix(in srgb, var(--primary) 15%, transparent);color:var(--primary);"><i data-lucide="${safeIcon(mod.icon)}" style="width:40px;height:40px;"></i></div></div>`;
-
-  if (step.type === 'info') {
-    wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center">${step.title}</div><div class="step-text">${step.content}</div>`;
+  if (item.kind === 'intro') {
     quizAnswered = true;
-    document.getElementById('timer-container').style.display = 'none';
-  } else if (step.type === 'quiz') {
-    quizAnswered = false;
-    selectedOption = null;
-    actionBtn.classList.add('disabled');
-    actionBtn.innerText = 'CHECK';
-    let optsHtml = '';
-    step.options.forEach((opt, i) => {
-      optsHtml += `<div class="quiz-option" onclick="selectOption(${i})">${opt}</div>`;
-    });
-    wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center">${step.question}</div><div class="quiz-options">${optsHtml}</div>`;
-    document.getElementById('timer-container').style.display = 'none';
-  } else if (step.type === 'exam') {
-    quizAnswered = false;
-    selectedOption = null;
-    actionBtn.classList.add('disabled');
-    actionBtn.innerText = 'CHECK';
-
-    let optsHtml = '';
-    step.options.forEach((opt, i) => {
-      optsHtml += `<div class="quiz-option" onclick="selectOption(${i})">${opt}</div>`;
-    });
-    wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center"><i data-lucide="clock" style="width:24px;height:24px;vertical-align:middle;margin-right:8px;color:var(--danger);"></i>${step.question}</div><div class="quiz-options">${optsHtml}</div>`;
-
-    examTimeLeft = step.timeLimit || 30;
-    document.getElementById('timer-container').style.display = 'block';
-    document.getElementById('timer-text').innerText = examTimeLeft;
-    document.getElementById('timer-fill').style.width = '100%';
-
-    if (examTimer) clearInterval(examTimer);
-    examTimer = setInterval(() => {
-      examTimeLeft--;
-      document.getElementById('timer-text').innerText = examTimeLeft;
-      document.getElementById('timer-fill').style.width = `${(examTimeLeft / (step.timeLimit || 30)) * 100}%`;
-      if (examTimeLeft <= 0) {
-        clearInterval(examTimer);
-        examTimer = null;
-        quizAnswered = true;
-        totalAnswers++;
-        loseHeart();
-        const opts = document.querySelectorAll('.quiz-option');
-        opts.forEach(o => o.style.pointerEvents = 'none');
-        opts[step.answer].classList.add('correct');
-        lessonFooter.style.backgroundColor = isLight ? '#ffdfe0' : 'rgba(255,75,75,0.1)';
-        feedbackIcon.innerHTML = `<i data-lucide="clock" style="color:var(--danger)"></i>`;
-        feedbackText.innerText = "Time's up!";
-        feedbackText.style.color = 'var(--danger)';
-        actionBtn.style.backgroundColor = 'var(--danger)';
-        actionBtn.style.borderBottomColor = 'var(--danger-border)';
-        actionBtn.innerText = 'GOT IT';
-        actionBtn.classList.remove('disabled');
-        feedbackMsg.style.display = 'flex';
-      }
-    }, 1000);
+    wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center">${mod.title}</div>
+      <div class="objectives"><div class="objectives-head">By the end of this lesson you can:</div>
+      <ul>${mod.objectives.map(o => `<li>${o}</li>`).join('')}</ul></div>`;
+    actionBtn.innerText = "LET'S GO";
+  } else {
+    const step = item.step;
+    if (step.type === 'info') {
+      quizAnswered = true;
+      wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center">${step.title}</div><div class="step-text">${step.content}</div>`;
+    } else if (step.type === 'example') {
+      quizAnswered = true;
+      exampleReveal = 1;
+      wrapper.innerHTML = `${iconHtml}<div class="step-kicker">Worked example</div>
+        <div class="step-title" style="text-align:center">${step.title || 'Worked example'}</div>
+        <div class="example-problem step-text">${step.problem}</div>
+        <ol class="example-steps step-text" id="example-steps"></ol>
+        <div class="example-prompt" id="example-prompt">Before you reveal the next step, try to say what it is.</div>`;
+      stepContent.appendChild(wrapper);
+      renderExampleSteps(step);
+      afterRender();
+      return;
+    } else {
+      quizAnswered = false;
+      selectedOption = null;
+      actionBtn.classList.add('disabled');
+      actionBtn.innerText = 'CHECK';
+      optionOrder = shuffled(step.options.map((_, i) => i));
+      const optsHtml = optionOrder.map((orig, pos) =>
+        `<div class="quiz-option" onclick="selectOption(${pos})"><span class="opt-key">${pos + 1}</span><span>${step.options[orig]}</span></div>`).join('');
+      const clock = step.type === 'exam' && !item.review ? `<i data-lucide="clock" style="width:24px;height:24px;vertical-align:middle;margin-right:8px;color:var(--danger);"></i>` : '';
+      const hint = step.hint && step.type === 'quiz' ? `<button class="hint-btn" onclick="showHint()"><i data-lucide="lightbulb"></i> Hint</button><div class="hint-text" id="hint-text">${step.hint}</div>` : '';
+      wrapper.innerHTML = `${tag}${iconHtml}<div class="step-title" style="text-align:center">${clock}${step.question}</div>
+        <div class="quiz-options">${optsHtml}</div>${hint}<div class="explanation" id="explanation"></div>`;
+      // Timed only inside lessons: reviews are low-stakes retrieval
+      if (step.type === 'exam' && !item.review) startExamTimer(step);
+    }
   }
 
   stepContent.appendChild(wrapper);
+  afterRender();
+}
+
+function afterRender() {
   lucide.createIcons();
   // MathJax may still be loading (or offline); it typesets the page itself once ready
   if (window.MathJax && typeof MathJax.typesetPromise === 'function') MathJax.typesetPromise([stepContent]).catch(() => {});
+}
+
+function renderExampleSteps(step) {
+  const list = document.getElementById('example-steps');
+  list.innerHTML = step.solution.slice(0, exampleReveal).map(t => `<li>${t}</li>`).join('');
+  const done = exampleReveal >= step.solution.length;
+  document.getElementById('example-prompt').style.display = done ? 'none' : 'block';
+  if (done && step.result) list.innerHTML += `<li class="example-result">${step.result}</li>`;
+  actionBtn.innerText = done ? 'CONTINUE' : 'NEXT STEP';
+}
+
+function showHint() {
+  const h = document.getElementById('hint-text');
+  if (h) h.classList.add('show');
+}
+
+function startExamTimer(step) {
+  examTimeLeft = step.timeLimit || 30;
+  document.getElementById('timer-container').style.display = 'block';
+  document.getElementById('timer-text').innerText = examTimeLeft;
+  document.getElementById('timer-fill').style.width = '100%';
+  examTimer = setInterval(() => {
+    examTimeLeft--;
+    document.getElementById('timer-text').innerText = examTimeLeft;
+    document.getElementById('timer-fill').style.width = `${(examTimeLeft / (step.timeLimit || 30)) * 100}%`;
+    if (examTimeLeft <= 0) {
+      clearInterval(examTimer);
+      examTimer = null;
+      gradeAnswer(null);
+    }
+  }, 1000);
 }
 
 function selectOption(idx) {
@@ -931,53 +1069,85 @@ function loseHeart() {
   }
 }
 
-function handleAction() {
-  const mod = courseData[currentModuleIndex];
-  const step = mod.steps[currentStepIndex];
+// pos = chosen display position, or null when the timer ran out
+function gradeAnswer(pos) {
+  const item = currentItem();
+  const step = item.step;
+  quizAnswered = true;
+  totalAnswers++;
+  if (examTimer) { clearInterval(examTimer); examTimer = null; }
 
-  if (step.type === 'info') {
-    currentStepIndex++;
+  const opts = document.querySelectorAll('.quiz-option');
+  opts.forEach(o => o.style.pointerEvents = 'none');
+  const correctPos = optionOrder.indexOf(step.answer);
+  const right = pos !== null && pos === correctPos;
+
+  // Results per module, first tries only (used to schedule reviews)
+  if (!item.retry) {
+    const r = lesson.results[item.key] || (lesson.results[item.key] = { right: 0, wrong: 0 });
+    right ? r.right++ : r.wrong++;
+  }
+
+  opts[correctPos].classList.add('correct');
+  if (right) {
+    correctAnswers++;
+    totalXP += step.type === 'exam' ? 10 : 5;
+    lessonFooter.style.backgroundColor = isLight ? '#d7ffb8' : 'rgba(88,204,2,0.1)';
+    feedbackIcon.innerHTML = `<i data-lucide="check-circle" style="color:var(--primary)"></i>`;
+    feedbackText.innerText = 'Excellent!';
+    feedbackText.style.color = 'var(--primary)';
+    actionBtn.innerText = 'CONTINUE';
+  } else {
+    if (pos !== null) opts[pos].classList.add('incorrect');
+    lessonFooter.style.backgroundColor = isLight ? '#ffdfe0' : 'rgba(255,75,75,0.1)';
+    feedbackIcon.innerHTML = `<i data-lucide="${pos === null ? 'clock' : 'x-circle'}" style="color:var(--danger)"></i>`;
+    feedbackText.innerText = pos === null ? "Time's up!" : 'Not quite.';
+    feedbackText.style.color = 'var(--danger)';
+    actionBtn.style.backgroundColor = 'var(--danger)';
+    actionBtn.style.borderBottomColor = 'var(--danger-border)';
+    actionBtn.innerText = 'GOT IT';
+    // Ask it again at the end of this lesson
+    if (lesson.kind === 'lesson') lesson.queue.push(Object.assign({}, item, { retry: true }));
+    if (!item.review) loseHeart();
+  }
+  actionBtn.classList.remove('disabled');
+
+  // Feedback that explains, for right and wrong answers alike
+  const exp = document.getElementById('explanation');
+  if (exp && step.explanation) {
+    exp.innerHTML = `<div class="explanation-head"><i data-lucide="message-circle"></i> Why</div><div>${step.explanation}</div>`;
+    exp.classList.add('show', right ? 'right' : 'wrong');
+  }
+  feedbackMsg.style.display = 'flex';
+  saveState();
+  afterRender();
+}
+
+function handleAction() {
+  const item = currentItem();
+  if (!item) return;
+  if (item.kind === 'intro') { lesson.pos++; renderStep(); return; }
+  const step = item.step;
+
+  if (step.type === 'example' && exampleReveal < step.solution.length) {
+    exampleReveal++;
+    renderExampleSteps(step);
+    afterRender();
+    return;
+  }
+  if (step.type === 'info' || step.type === 'example') {
+    lesson.pos++;
     totalXP += 2;
     saveState();
     renderStep();
-  } else if (step.type === 'quiz' || step.type === 'exam') {
-    if (!quizAnswered) {
-      if (selectedOption === null) return;
-      quizAnswered = true;
-      totalAnswers++;
-      if (examTimer) { clearInterval(examTimer); examTimer = null; }
-
-      const opts = document.querySelectorAll('.quiz-option');
-      opts.forEach(o => o.style.pointerEvents = 'none');
-
-      if (selectedOption === step.answer) {
-        correctAnswers++;
-        totalXP += step.type === 'exam' ? 10 : 5;
-        opts[selectedOption].classList.add('correct');
-        lessonFooter.style.backgroundColor = isLight ? '#d7ffb8' : 'rgba(88,204,2,0.1)';
-        feedbackIcon.innerHTML = `<i data-lucide="check-circle" style="color:var(--primary)"></i>`;
-        feedbackText.innerText = "Excellent!";
-        feedbackText.style.color = 'var(--primary)';
-        actionBtn.innerText = 'CONTINUE';
-      } else {
-        opts[selectedOption].classList.add('incorrect');
-        opts[step.answer].classList.add('correct');
-        lessonFooter.style.backgroundColor = isLight ? '#ffdfe0' : 'rgba(255,75,75,0.1)';
-        feedbackIcon.innerHTML = `<i data-lucide="x-circle" style="color:var(--danger)"></i>`;
-        feedbackText.innerText = "Incorrect.";
-        feedbackText.style.color = 'var(--danger)';
-        actionBtn.style.backgroundColor = 'var(--danger)';
-        actionBtn.style.borderBottomColor = 'var(--danger-border)';
-        actionBtn.innerText = 'GOT IT';
-        loseHeart();
-      }
-      feedbackMsg.style.display = 'flex';
-      saveState();
-    } else {
-      document.getElementById('timer-container').style.display = 'none';
-      currentStepIndex++;
-      renderStep();
-    }
+    return;
+  }
+  if (!quizAnswered) {
+    if (selectedOption === null) return;
+    gradeAnswer(selectedOption);
+  } else {
+    lesson.pos++;
+    renderStep();
   }
 }
 

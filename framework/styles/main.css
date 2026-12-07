@@ -369,7 +369,7 @@ body {
 
 .island-land {
   position: relative; width: 100%; margin-top: -1.6rem; padding: 5rem 1rem 2.5rem;
-  display: flex; flex-direction: column; align-items: center; gap: 1.4rem;
+  display: flex; flex-direction: column; align-items: center; gap: 2.75rem;
   /* the island itself: an uneven blob, a sandy beach, then shallow water */
   background:
     radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--land) 34%, var(--background)) 0 30%, transparent 60%),
@@ -854,6 +854,65 @@ input:checked + .slider:before { transform: translateX(22px); }
 
 /* Shown on the map when the course config is missing or a level is empty */
 .course-error { max-width: 480px; text-align: center; font-weight: 700; color: var(--muted-foreground); line-height: 1.5; }
+
+/* ============================================
+   LEARNING DESIGN: objectives, worked examples, explanations, review
+   ============================================ */
+.step-icon { text-align: center; margin-bottom: 1.5rem; }
+.step-icon > div {
+  display: inline-flex; align-items: center; justify-content: center; width: 80px; height: 80px; border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary);
+}
+.step-icon i, .step-icon svg { width: 40px; height: 40px; }
+.step-kicker, .step-tag {
+  text-align: center; font-size: 0.8rem; font-weight: 900; letter-spacing: 1px; text-transform: uppercase;
+  color: var(--secondary); margin-bottom: 0.5rem;
+}
+.step-tag { margin-bottom: 1rem; }
+.step-tag.retry { color: #ff9600; }
+
+.objectives { background: var(--card); border: 2px solid var(--card-border); border-radius: 1rem; padding: 1.25rem 1.5rem; }
+.objectives-head { font-weight: 800; margin-bottom: 0.75rem; }
+.objectives ul { padding-left: 1.25rem; color: var(--muted-foreground); font-weight: 700; line-height: 1.7; }
+
+.example-problem { background: var(--card); border: 2px solid var(--card-border); border-radius: 1rem; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.example-steps { padding-left: 1.75rem; }
+.example-steps li { margin-bottom: 0.6rem; animation: slideIn 0.25s forwards; }
+.example-result { list-style: none; margin-left: -1.75rem; font-weight: 800; color: var(--primary); }
+.example-prompt { font-size: 0.9rem; font-weight: 700; color: var(--secondary); font-style: italic; margin-top: 0.5rem; }
+
+.quiz-option { display: flex; align-items: center; gap: 0.75rem; }
+.opt-key {
+  flex-shrink: 0; width: 26px; height: 26px; border-radius: 0.4rem; border: 2px solid var(--card-border);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 900; color: var(--muted-foreground);
+}
+.hint-btn {
+  margin-top: 1rem; display: inline-flex; align-items: center; gap: 0.4rem; background: none; border: none;
+  color: var(--secondary); font-family: inherit; font-weight: 800; cursor: pointer; font-size: 0.95rem;
+}
+.hint-btn i, .hint-btn svg { width: 18px; height: 18px; }
+.hint-text { display: none; margin-top: 0.5rem; color: var(--muted-foreground); font-weight: 700; }
+.hint-text.show { display: block; }
+
+.explanation { display: none; margin-top: 1.25rem; border-radius: 1rem; padding: 1rem 1.25rem; font-weight: 600; line-height: 1.6; border: 2px solid; }
+.explanation.show { display: block; animation: slideIn 0.25s forwards; }
+.explanation.right { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.explanation.wrong { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.explanation-head { display: flex; align-items: center; gap: 0.4rem; font-weight: 900; text-transform: uppercase; font-size: 0.8rem; letter-spacing: 1px; margin-bottom: 0.4rem; }
+.explanation-head i, .explanation-head svg { width: 16px; height: 16px; }
+
+.review-card {
+  position: relative; z-index: 3; width: 100%; max-width: 400px; margin-bottom: 1rem;
+  display: flex; align-items: center; gap: 0.9rem; padding: 0.9rem 1rem; border-radius: 1rem;
+  background: var(--card); border: 2px solid var(--card-border);
+}
+.review-card.due { border-color: var(--secondary); }
+.review-icon { width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--secondary) 18%, transparent); color: var(--secondary); }
+.review-icon i, .review-icon svg { width: 22px; height: 22px; }
+.review-text { flex: 1; min-width: 0; }
+.review-title { font-weight: 900; }
+.review-sub { font-size: 0.8rem; font-weight: 700; color: var(--muted-foreground); }
+.review-btn { padding: 0.6rem 1rem; font-size: 0.85rem; background: var(--secondary); border-bottom-color: var(--secondary-border); }
 
 /* Phones */
 @media (max-width: 600px) {

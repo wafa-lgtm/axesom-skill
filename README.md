@@ -71,6 +71,7 @@ The generated web application is packed with premium features to mimic real gami
 ```
 .
 ├── SKILL.md            # Core instructions & guidelines for AI agent
+├── LEARNING_DESIGN.md  # The learning research behind the course structure
 ├── PROMPT.md           # Template prompt for invoking the generator
 └── framework/          # The offline web application template
     ├── index.html      # Main application structure (No modification needed)
@@ -90,7 +91,7 @@ The generated web application is packed with premium features to mimic real gami
 To use this skill with your AI coding assistant (e.g., Cursor, Gemini Antigravity, or other MCP-enabled agents):
 
 ### 1. Register the Skill
-Clone this repository into your AI assistant's custom skills directory (for example as `skills/axesom/`). This registers the `SKILL.md` file (which tells the agent the guidelines, output formatting rules, structure requirements, and the strict 18-20 step rule per module).
+Clone this repository into your AI assistant's custom skills directory (for example as `skills/axesom/`). This registers the `SKILL.md` file (which tells the agent the guidelines, output formatting rules, structure requirements, and the strict 19-22 step rule per module).
 
 ### 2. Invoke the Generator
 Copy the prompt template from `PROMPT.md`, fill out the details (course name, timeline, etc.), attach your course files/PDFs, and paste it to the AI assistant.
@@ -162,10 +163,23 @@ const COURSE_CONFIG = {
 
 ### 📏 Step Rules (STRICT)
 Every learning module must contain exactly:
-*   **3-5x Info steps** ( digestible conceptual theory)
-*   **5x Quiz steps** ( knowledge retention checks)
-*   **10x Exam steps** ( timed exercises)
-*   Total of **18-20 steps** per module.
+*   **2-4 objectives** (what the learner can do afterwards)
+*   **3-5x Info steps** (one idea each, concrete case first)
+*   **1-2x Worked examples** (`type: "example"`, revealed step by step)
+*   **5x Quiz steps** (retrieval right after the teaching)
+*   **10x Exam steps** (timed application questions)
+*   An **explanation** on every question
+*   Total of **19-22 steps** per module.
+
+### 🧠 Built on learning research
+The structure follows well-replicated findings from learning science. [LEARNING_DESIGN.md](LEARNING_DESIGN.md)
+explains each one with references:
+*   **Retrieval practice**: most of each lesson is answering questions, not reading.
+*   **Explained feedback**: every answer shows why it is right, and the mistake behind each wrong option.
+*   **Mastery**: missed questions come back at the end of the lesson until they are answered correctly.
+*   **Spaced, mixed review**: finished lessons come back for review after 1, 3, 7, 16 and 35 days, mixed together.
+*   **Worked examples**: solved step by step, with a prompt to predict each step first; fewer at higher levels.
+*   **Shuffled options**: the position of the right answer cannot be learned.
 
 ---
 

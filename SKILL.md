@@ -36,36 +36,53 @@ no build tools required.
 3. Map out the logical progression from prerequisites to advanced topics
 4. **Use Web Search/Browsing**: If the user-provided documents are brief, lack detailed derivations, omit formal proofs, or if you require additional context/examples, utilize web search and browsing tools to retrieve academic resources, reference articles, or university materials to enrich the course's depth, accuracy, and completeness.
 
-### Phase 2: Write Course Content (THE MOST IMPORTANT PHASE)
+### Phase 2: Plan the Learning Path
 
-Generate comprehensive content for ALL 4 modes. This must be thorough and extensive.
+Before writing any content, read `LEARNING_DESIGN.md` (in this skill's folder). It explains the learning
+research every course follows: retrieval practice, spacing, interleaving, explained feedback, worked
+examples, and cognitive load. Then write a plan (for yourself, not in the file):
+
+1. **The concept map**: every concept in the documents, and which concepts each one depends on.
+2. **The modules of each level**, in dependency order: no module may use an idea that a later module teaches.
+3. **2-4 objectives per module**, each starting with an observable verb (compute, explain, choose,
+   derive, compare...). Every objective must be tested by at least one question.
+4. **The common mistakes** learners make on each concept. They become the wrong options and the
+   "common mistake" lines of the info steps.
+
+### Phase 3: Write Course Content (THE MOST IMPORTANT PHASE)
+
+Generate comprehensive content for ALL 4 levels. The support given shrinks as the level rises
+(expertise reversal effect: what helps a novice slows down an expert):
 
 **Back Knowledge** (Prerequisites):
-- What mathematical/conceptual foundations does the student need?
-- Calculus, set theory, basic probability, algebra - whatever is required
-- Each module: 3-5 info pages + 5 quizzes + 10 timed exercises
+- The mathematical/conceptual foundations the course assumes (calculus, set theory, algebra...)
+- Lots of support: 2 worked examples per module, questions lean to recall and understanding
 
-**Beginner** (Introduction to the whole module):
-- A gentle, conceptual overview of ALL chapters
-- No heavy math - focus on intuition, real-world examples, analogies
-- Each module covers one major concept from the entire course
-- Each module: 3-5 info pages + 5 quizzes + 10 timed exercises
+**Beginner** (Introduction to the whole subject):
+- A gentle, conceptual overview of ALL chapters: intuition, real-world cases, analogies, little math
+- Each module covers one major concept; 2 worked examples per module; questions lean to understanding
 
 **Medium** (Deeper dive):
-- More mathematical rigor than Beginner
-- Include formulas, derivations explained step by step
-- Each module: 3-5 info pages + 5 quizzes + 10 timed exercises
+- The real methods: formulas and derivations explained step by step
+- 1-2 worked examples per module; questions lean to application
 
 **Advanced** (Chapters on steroids):
-- Full mathematical proofs, edge cases, advanced problems
-- Each chapter gets multiple modules for thorough coverage
-- Each module: 3-5 info pages + 5 quizzes + 10 timed exercises
+- Full proofs, edge cases, hard problems; each chapter may get several modules
+- 1 worked example per module; questions lean to application and analysis
 
-### Phase 3: Generate the Configuration File
+Every module of every level follows the Module Step Pattern below.
+
+### Phase 4: Check Every Answer
+
+For every quiz and exam question: solve it again from scratch, step by step, without looking at the
+`answer` you wrote. Then check each wrong option is really wrong (for example $1/9$ and $3/27$ are
+the same value). Fix any mismatch. A course with a wrong answer teaches the wrong thing.
+
+### Phase 5: Generate the Configuration File
 
 All course content goes into a single file: `course.conf.js`. This is the ONLY file the agent edits.
 
-### Phase 4: Deploy
+### Phase 6: Deploy
 
 Copy the framework files and the generated `course.conf.js` into the target directory.
 `index.html` loads `course.conf.js` first, then `scripts/app.js` (the engine), which reads the `COURSE_CONFIG` object.
@@ -81,6 +98,7 @@ framework/
   scripts/
     app.js             # Game engine, state, rendering (DO NOT EDIT)
   course.conf.js       # THE ONLY FILE TO EDIT - course content goes here
+LEARNING_DESIGN.md     # The learning research every course follows (read before writing)
 tools/
   validate-course.js   # Checks a generated course.conf.js (run with Node, not copied to the target)
 ```
@@ -99,10 +117,11 @@ Read all provided PDFs/documents thoroughly. Extract:
 - Chapter titles and section headers
 - Key definitions and theorems
 - Formulas (use LaTeX notation with $...$)
+- Examples and exercises
+- The mistakes and confusions the documents warn about
 
 **LaTeX inside JS strings:** every backslash must be doubled. Write `"$\\frac{1}{2}$"`, not `"$\frac{1}{2}$"`:
 a single `\f`, `\b`, `\t`, `\r`, `\v` or `\n` is turned into an invisible control character and the formula breaks.
-- Examples and exercises
 
 ### Step 3: Generate course.conf.js
 
@@ -115,13 +134,42 @@ const COURSE_CONFIG = {
   back: [
     {
       id: "b1", title: "Matrix Basics", icon: "grid",
+      // 2-4 things the learner can DO afterwards; shown before the lesson starts
+      objectives: [
+        "Read the dimensions of a matrix",
+        "Add two matrices and explain when addition is defined"
+      ],
       steps: [
-        { type: "info", title: "What is a Matrix?", content: "A matrix is a rectangular array of numbers..." },
-        { type: "info", title: "Matrix Dimensions", content: "Rows by columns (m x n)..." },
-        { type: "info", title: "Adding Matrices", content: "Add element by element..." },
-        { type: "quiz", question: "A 3x2 matrix has how many elements?", options: ["5", "6", "9"], answer: 1 },
+        { type: "info", title: "What is a Matrix?", content: "<p>A store sells 3 products in 2 shops...</p>" },
+        { type: "info", title: "Matrix Dimensions", content: "<p>Rows by columns ($m \\times n$)...</p>" },
+        // Worked example, revealed one step at a time, right after the idea it illustrates
+        {
+          type: "example", title: "Adding two matrices",
+          problem: "<p>Add $\\begin{pmatrix}1 & 2\\end{pmatrix}$ and $\\begin{pmatrix}3 & 4\\end{pmatrix}$.</p>",
+          solution: [
+            "Check the sizes: both are $1 \\times 2$, so the sum is defined.",
+            "Add matching entries: $1+3$ and $2+4$."
+          ],
+          result: "$\\begin{pmatrix}4 & 6\\end{pmatrix}$"
+        },
+        { type: "info", title: "Adding Matrices", content: "<p>Add element by element...</p>" },
+        {
+          type: "quiz",
+          question: "A $3 \\times 2$ matrix has how many entries?",
+          options: ["$5$", "$6$", "$9$"],
+          answer: 1,                       // vary the position of the right answer
+          hint: "Count the entries row by row.",   // optional, quiz only
+          explanation: "3 rows of 2 entries each: $3 \\times 2 = 6$. $5$ adds the dimensions instead of multiplying them; $9$ assumes a square $3 \\times 3$ matrix."
+        },
         // ... (4 more quizzes)
-        { type: "exam", question: "Add [1 2] and [3 4]", options: ["[4 6]", "[3 8]", "[1 4]"], answer: 0, timeLimit: 30 },
+        {
+          type: "exam",
+          question: "Which sum is defined?",
+          options: ["$2\\times3$ plus $3\\times2$", "$2\\times3$ plus $2\\times3$", "$1\\times3$ plus $3\\times1$"],
+          answer: 1,
+          timeLimit: 30,
+          explanation: "Matrices can be added only when they have exactly the same size. The other two pairs have the same number of entries but different shapes, a common confusion."
+        },
         // ... (9 more exams)
       ]
     }
@@ -151,8 +199,10 @@ If Node.js is available, run the validator and fix every `ERROR` before finishin
 node <path-to-this-skill>/tools/validate-course.js <target-directory>/course.conf.js
 ```
 
-It checks the step pattern, the 3 options and answer indexes, emojis, title length, the schedule, and
-LaTeX backslashes that were not doubled. Without Node, go through the Quality Checklist in `PROMPT.md` by hand.
+It checks the step pattern, objectives, worked examples, explanations, the 3 distinct options and answer
+indexes, how the right answers are spread over the positions, repeated questions, emojis, title length,
+the schedule, and LaTeX backslashes that were not doubled. It cannot check that an answer is correct:
+that is Phase 4. Without Node, go through the Quality Checklist in `PROMPT.md` by hand.
 In the browser, steps the app cannot use are skipped and listed in the console as `[Axesom] course.conf.js problems`.
 
 ### Step 5: Configuration Reference
@@ -169,12 +219,22 @@ The app is fully standalone and requires no build steps or local server. Simply 
 
 ## Module Step Pattern (STRICT)
 
-Every module MUST follow this exact pattern:
-1. **3-5x Info steps** - The lesson content broken down into digestible chunks.
-2. **5x Quiz steps** - Knowledge check (multiple choice, no timer).
-3. **10x Exam steps** - Timed exercises (30 seconds each).
+Every module MUST have:
+0. **2-4 objectives** (`objectives` array) - what the learner can do afterwards, observable verbs.
+1. **3-5x Info steps** - One idea per step, concrete case first, then the general rule.
+2. **1-2x Worked example steps** (`type: "example"`) - placed right after the info step they illustrate.
+3. **5x Quiz steps** - Retrieval right after the teaching (multiple choice, no timer, optional `hint`).
+4. **10x Exam steps** - Timed application questions (30 seconds each). From the 2nd module of a level on,
+   2 of them reuse an idea from an earlier module (interleaving).
 
-Total: 18-20 steps per module. This ensures it feels like a real lesson, not just a quick quiz.
+Every quiz and exam step has an `explanation`. Total: 19-22 steps per module.
+
+What the app does with this structure (do not repeat it in the content):
+- Shows the objectives before the lesson.
+- Shuffles the options of every question.
+- Shows the explanation after every answer, right or wrong.
+- Asks every missed question again at the end of the lesson; the lesson ends when all are right.
+- Schedules a mixed review of each finished lesson after 1, 3, 7, 16 and 35 days.
 
 ## Available Lucide Icons
 
@@ -190,8 +250,22 @@ Use any icon from [lucide.dev/icons](https://lucide.dev/icons). Common ones:
 - **No Shortcuts or Placeholders**: Avoid generic examples, "lorem ipsum" text, or leaving sections half-finished. If a topic is complex, dedicate the necessary depth to explain it fully with concrete numbers, real-world scenarios, and complete mathematical derivations.
 - **Formatting**: Use HTML extensively in the `content` string. Use `<p>`, `<ul>`, `<li>`, `<strong>`, `<br>` to create beautiful, scannable layouts.
 - **Math**: Support LaTeX with `$...$` for inline math and `$$...$$` for block math.
-- **Quiz questions**: Test understanding, not memorization. 3 options always.
-- **Exam exercises**: Application-focused. Include `timeLimit: 30` (in seconds).
+- **Info steps**: one idea each, about 120-350 words. Start from a concrete case (numbers, a situation),
+  then state the general rule, show why it holds, name the most common mistake, and end with a one-line
+  `<strong>` takeaway. Define every symbol the first time it appears. Use HTML tables and aligned
+  derivations where a structure helps; no decorative text.
+- **Worked examples**: `problem` (HTML), `solution` (2-5 steps, each saying what is done and why), and an
+  optional `result`. Use the same kind of problem as the quizzes that follow, with different numbers.
+- **Quiz questions**: Test understanding, not memorization. 3 options always. About 3 recall, 6
+  understanding and 6 application questions per module across quiz + exam.
+- **Wrong options**: each one is the result of a specific, common mistake. Never obviously silly,
+  never "all/none of the above", never equal in value to the right answer.
+- **Explanations**: why the right answer is right (1-3 sentences of reasoning), then the mistake behind
+  each wrong option. Shown after every answer.
+- **Right-answer position**: spread `answer` over 0, 1 and 2.
+- **Exam exercises**: Application-focused, solvable in 30 seconds. Include `timeLimit: 30` (in seconds).
+  A problem that needs longer belongs in a worked example.
+- **No learning styles**: do not design for "visual/auditory learners"; the research does not support it.
 - **Titles**: Short (2-3 words max) so they fit in map circles.
 - **No emojis**: The platform uses Lucide icons, never emojis.
 
