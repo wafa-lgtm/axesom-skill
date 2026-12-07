@@ -158,7 +158,7 @@ const COURSE_CONFIG = {
 };
 ```
 
-> LaTeX in JS strings needs doubled backslashes: `"$\frac{1}{2}$"`.
+> LaTeX in JS strings needs doubled backslashes: `"$\\frac{1}{2}$"`.
 
 ### 📏 Step Rules (STRICT)
 Every learning module must contain exactly:

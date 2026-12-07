@@ -100,9 +100,8 @@ Read all provided PDFs/documents thoroughly. Extract:
 - Key definitions and theorems
 - Formulas (use LaTeX notation with $...$)
 
-**LaTeX inside JS strings:** every backslash must be doubled. Write `"$\frac{1}{2}$"`, not `"$rac{1}{2}$"`:
-a single ``, ``, `	`, ``, `` or `
-` is turned into an invisible control character and the formula breaks.
+**LaTeX inside JS strings:** every backslash must be doubled. Write `"$\\frac{1}{2}$"`, not `"$\frac{1}{2}$"`:
+a single `\f`, `\b`, `\t`, `\r`, `\v` or `\n` is turned into an invisible control character and the formula breaks.
 - Examples and exercises
 
 ### Step 3: Generate course.conf.js
