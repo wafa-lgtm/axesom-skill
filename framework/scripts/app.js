@@ -291,7 +291,7 @@ function saveSettings() {
 }
 
 function resetProgress() {
-  if (confirm("Reset all progress?")) {
+  if (confirm("Reset all progress? Your lessons, XP, streak and reviews will be cleared.")) {
     localStorage.removeItem('axes_state');
     location.reload();
   }
@@ -306,6 +306,14 @@ function updateAllStats() {
   
   document.getElementById('stat-streak').innerText = streak;
   document.getElementById('stat-xp').innerText = totalXP;
+  const todayNum = document.getElementById('today-streak');
+  if (todayNum) {
+    todayNum.innerText = streak === 1 ? '1 day' : `${streak} days`;
+    const studiedToday = lastStudyDate === todayKey();
+    document.getElementById('today-label').innerText = streak === 0
+      ? 'Finish a lesson to start a streak'
+      : (studiedToday ? 'Streak safe for today' : 'Finish a lesson today to keep it');
+  }
   unlockedIndices[currentModeStr] = unlockedIndex;
   document.getElementById('stat-modules').innerText = modulesCompleted();
 
@@ -371,7 +379,7 @@ function renderHealthBar(id) {
   const container = document.getElementById(id);
   if (!container) return;
   const isLost = hearts <= 0;
-  container.innerHTML = `<i data-lucide="heart" class="heart-icon ${isLost ? 'lost' : ''}"></i> <span>x ${hearts}</span>`;
+  container.innerHTML = `<i data-lucide="heart" class="heart-icon ${isLost ? 'lost' : ''}"></i> <span>${hearts}</span>`;
   lucide.createIcons();
 }
 
@@ -417,7 +425,7 @@ function switchCourseMode(mode, el) {
   const icon = icons[mode] || 'book-open';
   
   const badge = document.querySelector('.section-badge');
-  badge.innerHTML = `<i data-lucide="${icon}" style="width:20px;height:20px;"></i> <span id="top-bar-title">${title}</span>`;
+  badge.innerHTML = `<i data-lucide="${icon}"></i><span id="top-bar-title">${COURSE.courseName}</span><span class="level-chip">${MODE_LABELS[mode] || mode}</span>`;
   
   courseData = window.allCourseData[mode] || [];
   
@@ -638,7 +646,7 @@ function renderMap() {
       node.style.setProperty('--wave', waveAt(stop++).toFixed(3));
       const icon = isCompleted ? 'check' : (isLocked ? 'lock' : safeIcon(mod.icon));
       node.innerHTML = `
-        ${isUnlocked ? '<div class="node-label">START</div>' : ''}
+        ${isUnlocked ? '<div class="node-label">Start</div>' : ''}
         <button class="path-node ${isCompleted ? 'completed' : ''} ${isUnlocked ? 'unlocked' : ''} ${isLocked ? 'locked' : ''}"
           title="${mod.title.replace(/"/g, '&quot;')}" ${isLocked ? 'disabled' : ''}><i data-lucide="${icon}"></i></button>
         <div class="node-title">${mod.title}</div>`;
@@ -689,7 +697,7 @@ function reviewCard() {
     card.innerHTML = `<div class="review-icon"><i data-lucide="rotate-ccw"></i></div>
       <div class="review-text"><div class="review-title">Review time</div>
       <div class="review-sub">${due.length} lesson${due.length > 1 ? 's' : ''} to refresh, mixed together</div></div>
-      <button class="btn review-btn" onclick="startReview()">REVIEW</button>`;
+      <button class="btn review-btn" onclick="startReview()">Review</button>`;
   } else {
     const days = daysBetween(todayKey(), next);
     card.className = 'review-card';
@@ -766,21 +774,20 @@ function renderRightQuests() {
   const streakPct = Math.min(100, (streak / 3) * 100);
 
   const quests = [
-    { icon: 'zap', color: 'var(--secondary)', name: 'Earn 50 XP', pct: xpPct, text: `${Math.min(totalXP,50)}/50` },
-    { icon: 'target', color: 'var(--primary)', name: '90% accuracy', pct: Math.min(100, Math.round(acc / 90 * 100)), text: `${acc}%` },
-    { icon: 'trophy', color: 'var(--gold)', name: '3 modules', pct: modPct, text: `${Math.min(doneModules,3)}/3` },
-    { icon: 'flame', color: '#ff9600', name: '3 day streak', pct: streakPct, text: `${Math.min(streak,3)}/3` },
-    { icon: 'book-open', color: 'var(--primary)', name: 'Course', pct: coursePct, text: `${Math.min(unlockedIndex, courseData.length)}/${courseData.length}` },
+    { icon: 'zap', color: 'var(--primary)', name: 'Earn 50 XP', pct: xpPct, text: `${Math.min(totalXP,50)}/50` },
+    { icon: 'target', color: 'var(--lagoon)', name: '90% accuracy', pct: Math.min(100, Math.round(acc / 90 * 100)), text: `${acc}%` },
+    { icon: 'trophy', color: 'var(--primary)', name: 'Finish 3 lessons', pct: modPct, text: `${Math.min(doneModules,3)}/3` },
+    { icon: 'flame', color: '#FF9A3D', name: '3-day streak', pct: streakPct, text: `${Math.min(streak,3)}/3` },
+    { icon: 'map', color: 'var(--lagoon)', name: 'This level', pct: coursePct, text: `${Math.min(unlockedIndex, courseData.length)}/${courseData.length}` },
   ];
 
-  container.innerHTML = `<div class="rq-title">Daily Quests</div>` +
+  container.innerHTML = `<div class="rq-title">Quests</div>` +
     quests.map(q => `
       <div class="rq-item">
         <div class="rq-icon"><i data-lucide="${q.icon}" style="width:20px;height:20px;color:${q.color};"></i></div>
         <div class="rq-info">
-          <div class="rq-name">${q.name}</div>
+          <div class="rq-name"><span>${q.name}</span><span class="rq-pct">${q.text}</span></div>
           <div class="rq-bar"><div class="rq-bar-fill" style="width:${q.pct}%"></div></div>
-          <div class="rq-pct">${q.text}</div>
         </div>
       </div>
     `).join('');
@@ -830,6 +837,7 @@ let exampleReveal = 0; // revealed solution steps of a worked example
 
 const REVIEW_DAYS = [1, 3, 7, 16, 35]; // expanding intervals (Leitner boxes)
 const REVIEW_SIZE = 12;
+const PRAISE = ['Nice', 'Correct', 'Spot on', 'Exactly', 'Well done'];
 
 function shuffled(arr) {
   const a = arr.slice();
@@ -940,14 +948,10 @@ function finishLesson() {
 }
 
 function resetFooter() {
-  lessonFooter.style.backgroundColor = '';
-  lessonFooter.style.borderTopColor = '';
+  lessonFooter.classList.remove('is-right', 'is-wrong');
   feedbackMsg.style.display = 'none';
   actionBtn.className = 'btn';
-  actionBtn.innerText = 'CONTINUE';
-  actionBtn.style.backgroundColor = '';
-  actionBtn.style.borderBottomColor = '';
-  actionBtn.style.color = '';
+  actionBtn.innerText = 'Continue';
 }
 
 function renderStep() {
@@ -973,7 +977,7 @@ function renderStep() {
     wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center">${mod.title}</div>
       <div class="objectives"><div class="objectives-head">By the end of this lesson you can:</div>
       <ul>${mod.objectives.map(o => `<li>${o}</li>`).join('')}</ul></div>`;
-    actionBtn.innerText = "LET'S GO";
+    actionBtn.innerText = 'Start lesson';
   } else {
     const step = item.step;
     if (step.type === 'info') {
@@ -995,7 +999,7 @@ function renderStep() {
       quizAnswered = false;
       selectedOption = null;
       actionBtn.classList.add('disabled');
-      actionBtn.innerText = 'CHECK';
+      actionBtn.innerText = 'Check';
       optionOrder = shuffled(step.options.map((_, i) => i));
       const optsHtml = optionOrder.map((orig, pos) =>
         `<div class="quiz-option" onclick="selectOption(${pos})"><span class="opt-key">${pos + 1}</span><span>${step.options[orig]}</span></div>`).join('');
@@ -1024,7 +1028,7 @@ function renderExampleSteps(step) {
   const done = exampleReveal >= step.solution.length;
   document.getElementById('example-prompt').style.display = done ? 'none' : 'block';
   if (done && step.result) list.innerHTML += `<li class="example-result">${step.result}</li>`;
-  actionBtn.innerText = done ? 'CONTINUE' : 'NEXT STEP';
+  actionBtn.innerText = done ? 'Continue' : 'Show next step';
 }
 
 function showHint() {
@@ -1092,20 +1096,16 @@ function gradeAnswer(pos) {
   if (right) {
     correctAnswers++;
     totalXP += step.type === 'exam' ? 10 : 5;
-    lessonFooter.style.backgroundColor = isLight ? '#d7ffb8' : 'rgba(88,204,2,0.1)';
-    feedbackIcon.innerHTML = `<i data-lucide="check-circle" style="color:var(--primary)"></i>`;
-    feedbackText.innerText = 'Excellent!';
-    feedbackText.style.color = 'var(--primary)';
-    actionBtn.innerText = 'CONTINUE';
+    lessonFooter.classList.add('is-right');
+    feedbackIcon.innerHTML = `<i data-lucide="circle-check"></i>`;
+    feedbackText.innerText = PRAISE[Math.floor(Math.random() * PRAISE.length)];
+    actionBtn.innerText = 'Continue';
   } else {
     if (pos !== null) opts[pos].classList.add('incorrect');
-    lessonFooter.style.backgroundColor = isLight ? '#ffdfe0' : 'rgba(255,75,75,0.1)';
-    feedbackIcon.innerHTML = `<i data-lucide="${pos === null ? 'clock' : 'x-circle'}" style="color:var(--danger)"></i>`;
-    feedbackText.innerText = pos === null ? "Time's up!" : 'Not quite.';
-    feedbackText.style.color = 'var(--danger)';
-    actionBtn.style.backgroundColor = 'var(--danger)';
-    actionBtn.style.borderBottomColor = 'var(--danger-border)';
-    actionBtn.innerText = 'GOT IT';
+    lessonFooter.classList.add('is-wrong');
+    feedbackIcon.innerHTML = `<i data-lucide="${pos === null ? 'clock' : 'circle-x'}"></i>`;
+    feedbackText.innerText = pos === null ? "Time's up" : (lesson.kind === 'lesson' ? "Not quite. You'll see it again" : 'Not quite');
+    actionBtn.innerText = 'Got it';
     // Ask it again at the end of this lesson
     if (lesson.kind === 'lesson') lesson.queue.push(Object.assign({}, item, { retry: true }));
     if (!item.review) loseHeart();
