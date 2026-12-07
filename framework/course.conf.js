@@ -5,7 +5,7 @@ const backCourse = [
   {
     "id": "b1",
     "title": "Calculus I",
-    "icon": "square-root",
+    "icon": "radical",
     "steps": [
       {
         "type": "info",

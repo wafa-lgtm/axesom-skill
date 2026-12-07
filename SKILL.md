@@ -181,7 +181,7 @@ Total: 18-20 steps per module. This ensures it feels like a real lesson, not jus
 Use any icon from [lucide.dev/icons](https://lucide.dev/icons). Common ones:
 - `activity`, `bar-chart`, `calculator`, `book-open`, `brain`
 - `layers`, `trending-up`, `target`, `puzzle`, `lightbulb`
-- `flask-conical`, `sigma`, `square-root`, `pie-chart`
+- `flask-conical`, `sigma`, `radical`, `pie-chart`
 - `microscope`, `graduation-cap`, `book-key`, `link`
 
 ## Content Quality Guidelines

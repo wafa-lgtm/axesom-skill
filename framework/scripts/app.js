@@ -81,6 +81,7 @@ let maxHearts = 5;
 let hearts = 5;
 let profilePic = "";
 let isNavCollapsed = false;
+let claimedChests = {};
 
 // Lesson State
 let currentModuleIndex = -1;
@@ -125,6 +126,7 @@ function init() {
     hearts = p.hearts !== undefined ? p.hearts : maxHearts;
     profilePic = p.profilePic || "";
     isNavCollapsed = !!p.isNavCollapsed;
+    claimedChests = p.claimedChests || {};
   }
   
   // A streak only survives if the student studied today or yesterday
@@ -159,7 +161,7 @@ function saveState() {
   localStorage.setItem('axes_state', JSON.stringify({
     unlockedIndices, currentModeStr, unlockedIndex, streak, totalXP, correctAnswers, totalAnswers,
     userName, isLight, colorTheme, customColor, hearts, maxHearts,
-    profilePic, isNavCollapsed, lastStudyDate
+    profilePic, isNavCollapsed, lastStudyDate, claimedChests
   }));
   updateAllStats();
 }
@@ -217,6 +219,8 @@ function toggleNav() {
 // ============================================
 function applyTheme() {
   document.body.className = '';
+  // Clear a previous custom colour, or it would override every preset theme
+  ['--primary', '--primary-hover', '--primary-border'].forEach(v => document.documentElement.style.removeProperty(v));
   if (colorTheme !== 'green' && colorTheme !== 'custom') {
     document.body.classList.add('theme-' + colorTheme);
   }
@@ -534,6 +538,43 @@ function renderScheduleTable(schedule, modeColors, output) {
 // ============================================
 // MAP & RIGHT PANEL
 // ============================================
+// ============================================
+// ISLAND MAP
+// Modules are grouped into islands of up to 3. A winding path links every
+// lesson, and each island ends with a quest chest that opens once all of its
+// lessons are done.
+// ============================================
+const ISLAND_SIZE = 3;
+const CHEST_XP = 20;
+const ISLAND_NAMES = ['Foundation Isle', 'Lantern Cove', 'Summit Reef', 'Ember Atoll', 'Crystal Key',
+  'Storm Bay', 'Echo Harbor', 'Aurora Isle', 'Cedar Point', 'Comet Shoals'];
+const ISLAND_DECOR = [['tree-palm', 'mountain'], ['tent', 'tree-palm'], ['mountain-snow', 'flower'],
+  ['tree-pine', 'tree-palm'], ['castle', 'flower-2']];
+
+// Unknown Lucide names render as an empty circle, so fall back to a book icon
+function safeIcon(name) {
+  const icons = window.lucide && window.lucide.icons;
+  if (!icons || !name) return name || 'book-open';
+  const pascal = String(name).split('-').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('');
+  return icons[pascal] ? name : 'book-open';
+}
+
+function getIslands() {
+  // Split evenly into islands of at most ISLAND_SIZE lessons (4 lessons -> 2 + 2, not 3 + 1)
+  const count = Math.ceil(courseData.length / ISLAND_SIZE);
+  const islands = [];
+  let start = 0;
+  for (let i = 0; i < count; i++) {
+    const size = Math.ceil((courseData.length - start) / (count - i));
+    islands.push({ start, end: start + size });
+    start += size;
+  }
+  return islands;
+}
+
+// Horizontal swing of the path, from -1 (left) to 1 (right)
+function waveAt(i) { return Math.sin(i * 1.1); }
+
 function renderMap() {
   const canvas = document.getElementById('map-canvas');
   if (!canvas) return;
@@ -545,36 +586,141 @@ function renderMap() {
     return;
   }
 
-  courseData.forEach((mod, idx) => {
-    const isCompleted = idx < unlockedIndex;
-    const isUnlocked = idx === unlockedIndex;
-    const isLocked = idx > unlockedIndex;
-    const isExam = mod.steps.some(s => s.type === 'exam');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('map-path');
+  canvas.appendChild(svg);
 
-    if (idx > 0) {
-      const conn = document.createElement('div');
-      conn.className = `path-connector ${idx <= unlockedIndex ? 'filled' : ''}`;
-      canvas.appendChild(conn);
+  const islands = getIslands();
+  let stop = 0; // position along the path, used for the wave
+  islands.forEach((isl, ii) => {
+    const doneCount = Math.max(0, Math.min(unlockedIndex, isl.end) - isl.start);
+    const total = isl.end - isl.start;
+    const islandLocked = isl.start > unlockedIndex;
+    const islandDone = doneCount === total;
+
+    const section = document.createElement('section');
+    section.className = `island island-c${ii % 5} ${islandLocked ? 'island-locked' : ''} ${islandDone ? 'island-done' : ''}`;
+
+    const name = ISLAND_NAMES[ii % ISLAND_NAMES.length] + (ii >= ISLAND_NAMES.length ? ` ${Math.floor(ii / ISLAND_NAMES.length) + 1}` : '');
+    const range = total > 1 ? `${courseData[isl.start].title} to ${courseData[isl.end - 1].title}` : courseData[isl.start].title;
+    section.innerHTML = `
+      <div class="island-banner">
+        <div class="island-banner-text">
+          <div class="island-kicker">Island ${ii + 1}</div>
+          <div class="island-name">${name}</div>
+          <div class="island-range">${range}</div>
+        </div>
+        <div class="island-progress"><i data-lucide="${islandLocked ? 'lock' : (islandDone ? 'flag' : 'map')}"></i> ${doneCount}/${total}</div>
+      </div>`;
+
+    const land = document.createElement('div');
+    land.className = 'island-land';
+    const decor = ISLAND_DECOR[ii % ISLAND_DECOR.length];
+    land.innerHTML = `<i data-lucide="${decor[0]}" class="island-decor decor-a"></i><i data-lucide="${decor[1]}" class="island-decor decor-b"></i>`;
+
+    for (let idx = isl.start; idx < isl.end; idx++) {
+      const mod = courseData[idx];
+      const isCompleted = idx < unlockedIndex;
+      const isUnlocked = idx === unlockedIndex;
+      const isLocked = idx > unlockedIndex;
+
+      const node = document.createElement('div');
+      node.className = `path-stop ${isLocked ? 'locked' : ''}`;
+      node.style.setProperty('--wave', waveAt(stop++).toFixed(3));
+      const icon = isCompleted ? 'check' : (isLocked ? 'lock' : safeIcon(mod.icon));
+      node.innerHTML = `
+        ${isUnlocked ? '<div class="node-label">START</div>' : ''}
+        <button class="path-node ${isCompleted ? 'completed' : ''} ${isUnlocked ? 'unlocked' : ''} ${isLocked ? 'locked' : ''}"
+          title="${mod.title.replace(/"/g, '&quot;')}" ${isLocked ? 'disabled' : ''}><i data-lucide="${icon}"></i></button>
+        <div class="node-title">${mod.title}</div>`;
+      node.querySelector('.path-node').onclick = () => { if (!isLocked) startLesson(idx); };
+      land.appendChild(node);
     }
+    section.appendChild(land);
+    canvas.appendChild(section);
 
-    const node = document.createElement('div');
-    node.className = `path-node ${isCompleted ? 'completed' : ''} ${isUnlocked ? 'unlocked' : ''} ${isLocked ? 'locked' : ''} ${isExam ? 'exam-node' : ''}`;
-
-    const offset = (idx % 2 === 0) ? -80 : 80;
-    node.style.setProperty('--offset', offset + 'px');
-    node.style.transform = `translateX(${offset}px)`;
-
-    let icon = isCompleted ? 'check' : (isLocked ? 'lock' : mod.icon);
-    node.innerHTML = `<i data-lucide="${icon}"></i><div class="node-title">${mod.title}</div>`;
-
-    if (isUnlocked) node.innerHTML += `<div class="node-label">START</div>`;
-
-    node.onclick = () => { if (!isLocked) startLesson(idx); };
-    canvas.appendChild(node);
+    // Quest chest between this island and the next
+    const key = `${currentModeStr}-${ii}`;
+    const claimed = !!claimedChests[key];
+    const isLast = ii === islands.length - 1;
+    const chest = document.createElement('div');
+    chest.className = `path-stop chest-stop`;
+    chest.style.setProperty('--wave', waveAt(stop++).toFixed(3));
+    const state = claimed ? 'claimed' : (islandDone ? 'ready' : 'locked');
+    const chestIcon = claimed ? (isLast ? 'trophy' : 'package-open') : (isLast ? 'trophy' : 'gift');
+    chest.innerHTML = `
+      ${state === 'ready' ? `<div class="node-label chest-label">+${CHEST_XP} XP</div>` : ''}
+      <button class="chest-node ${state}" ${state === 'locked' ? 'disabled' : ''}
+        title="${isLast ? 'Final quest' : 'Island quest'}: finish ${name} for ${CHEST_XP} XP"><i data-lucide="${chestIcon}"></i></button>
+      <div class="node-title">${isLast ? 'Final quest' : 'Island quest'}</div>`;
+    chest.querySelector('.chest-node').onclick = () => claimChest(key, state);
+    canvas.appendChild(chest);
   });
 
   lucide.createIcons();
+  drawMapPath();
   renderRightQuests();
+
+  // Bring the current lesson into view
+  const current = canvas.querySelector('.path-node.unlocked, .chest-node.ready');
+  if (current) current.scrollIntoView({ block: 'center' });
+  // Icons and web fonts can shift the layout slightly after the first paint
+  requestAnimationFrame(drawMapPath);
+}
+
+// Draws the winding trail behind the nodes: solid up to the current lesson, dashed after it.
+function drawMapPath() {
+  const canvas = document.getElementById('map-canvas');
+  const svg = canvas && canvas.querySelector('.map-path');
+  if (!svg || !canvas.offsetParent) return;
+  const base = canvas.getBoundingClientRect();
+  const points = [...canvas.querySelectorAll('.path-node, .chest-node')].map(n => {
+    const r = n.getBoundingClientRect();
+    return { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height / 2, done: n.classList.contains('completed') || n.classList.contains('claimed') || n.classList.contains('ready') };
+  });
+  svg.setAttribute('width', canvas.scrollWidth);
+  svg.setAttribute('height', canvas.scrollHeight);
+  if (points.length < 2) { svg.innerHTML = ''; return; }
+
+  const seg = (a, b) => {
+    const dy = (b.y - a.y) / 2;
+    return `C ${a.x} ${a.y + dy}, ${b.x} ${b.y - dy}, ${b.x} ${b.y}`;
+  };
+  let all = `M ${points[0].x} ${points[0].y}`;
+  let done = all;
+  let doneOpen = true;
+  for (let i = 1; i < points.length; i++) {
+    all += ' ' + seg(points[i - 1], points[i]);
+    // the trail is walked up to the first node that is not finished
+    if (doneOpen && points[i - 1].done) done += ' ' + seg(points[i - 1], points[i]);
+    else doneOpen = false;
+  }
+  svg.innerHTML = `<path class="trail-all" d="${all}"/><path class="trail-done" d="${done}"/>`;
+}
+window.addEventListener('resize', () => requestAnimationFrame(drawMapPath));
+
+function claimChest(key, state) {
+  if (state !== 'ready') return;
+  claimedChests[key] = true;
+  totalXP += CHEST_XP;
+  saveState();
+  renderMap();
+  showToast('gift', `Quest complete: +${CHEST_XP} XP`);
+}
+
+function showToast(icon, text) {
+  let toast = document.getElementById('toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'toast';
+    toast.className = 'toast';
+    document.body.appendChild(toast);
+  }
+  toast.innerHTML = `<i data-lucide="${icon}"></i> <span>${text}</span>`;
+  lucide.createIcons();
+  toast.classList.remove('show');
+  void toast.offsetWidth;
+  toast.classList.add('show');
 }
 
 function renderRightQuests() {
@@ -614,17 +760,13 @@ function renderRightQuests() {
 // ============================================
 // SHARE VIEW
 // ============================================
-function setShareStyle(style) {
+function setShareStyle(btn, style) {
   const card = document.getElementById('share-card');
   // Keep the current theme color class and append the new style class
   card.className = `share-card ${colorTheme} ${style}`;
-  
-  // update button styling
-  const btns = document.getElementById('share-style-btns').querySelectorAll('.btn');
-  btns.forEach(b => b.classList.remove('active'));
-  if (window.event && window.event.currentTarget) {
-    window.event.currentTarget.classList.add('active');
-  }
+
+  document.querySelectorAll('#share-style-btns .btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
 }
 
 function scrollStyleRow(amount) {
@@ -702,7 +844,7 @@ function renderStep() {
   const wrapper = document.createElement('div');
   wrapper.style.animation = 'slideIn 0.3s forwards';
 
-  const iconHtml = `<div style="text-align:center; margin-bottom: 1.5rem;"><div style="display:inline-flex;align-items:center;justify-content:center;width:80px;height:80px;border-radius:50%;background:color-mix(in srgb, var(--primary) 15%, transparent);color:var(--primary);"><i data-lucide="${mod.icon}" style="width:40px;height:40px;"></i></div></div>`;
+  const iconHtml = `<div style="text-align:center; margin-bottom: 1.5rem;"><div style="display:inline-flex;align-items:center;justify-content:center;width:80px;height:80px;border-radius:50%;background:color-mix(in srgb, var(--primary) 15%, transparent);color:var(--primary);"><i data-lucide="${safeIcon(mod.icon)}" style="width:40px;height:40px;"></i></div></div>`;
 
   if (step.type === 'info') {
     wrapper.innerHTML = `${iconHtml}<div class="step-title" style="text-align:center">${step.title}</div><div class="step-text">${step.content}</div>`;
@@ -765,7 +907,8 @@ function renderStep() {
 
   stepContent.appendChild(wrapper);
   lucide.createIcons();
-  if (window.MathJax) MathJax.typesetPromise();
+  // MathJax may still be loading (or offline); it typesets the page itself once ready
+  if (window.MathJax && typeof MathJax.typesetPromise === 'function') MathJax.typesetPromise([stepContent]).catch(() => {});
 }
 
 function selectOption(idx) {
@@ -837,5 +980,15 @@ function handleAction() {
     }
   }
 }
+
+// Keyboard: 1-9 picks an answer, Enter checks / continues, Escape closes the lesson
+document.addEventListener('keydown', e => {
+  if (document.getElementById('view-lesson').style.display !== 'flex') return;
+  if (e.target.tagName === 'INPUT') return;
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= document.querySelectorAll('.quiz-option').length) selectOption(n - 1);
+  else if (e.key === 'Enter' && !actionBtn.classList.contains('disabled')) { e.preventDefault(); handleAction(); }
+  else if (e.key === 'Escape') closeLesson();
+});
 
 init();
