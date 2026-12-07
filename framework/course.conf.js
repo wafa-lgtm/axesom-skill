@@ -2573,11 +2573,15 @@ const advancedCourse = [
   }
 ];
 
-window.allCourseData = { 
-  back: backCourse, 
-  beginner: beginnerCourse, 
-  medium: mediumCourse, 
-  advanced: advancedCourse 
+// Everything the app reads. app.js still accepts the old
+// window.allCourseData / window.COURSE_SCHEDULE globals, but new courses should use this.
+const COURSE_CONFIG = {
+  courseName: "Probability L2",
+  back: backCourse,
+  beginner: beginnerCourse,
+  medium: mediumCourse,
+  advanced: advancedCourse,
+  // Optional study plan, shown in the Calendar view when no target date is picked:
+  // { day: "Mon 19 May", course: "Back Knowledge", module: "Calculus I", hours: 2, rest: false }
+  schedule: []
 };
-window.courseData = window.allCourseData.beginner;
-window.COURSE_SCHEDULE = [];

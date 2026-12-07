@@ -68,7 +68,8 @@ All course content goes into a single file: `course.conf.js`. This is the ONLY f
 ### Phase 4: Deploy
 
 Copy the framework files and the generated `course.conf.js` into the target directory.
-The `index.html` references `scripts/app.js` (the engine) and `course.conf.js` (replaces `data.js`).
+`index.html` loads `course.conf.js` first, then `scripts/app.js` (the engine), which reads the `COURSE_CONFIG` object.
+Run the validator (Step 4) before handing the course to the user.
 
 ## File Structure
 
@@ -80,6 +81,8 @@ framework/
   scripts/
     app.js             # Game engine, state, rendering (DO NOT EDIT)
   course.conf.js       # THE ONLY FILE TO EDIT - course content goes here
+tools/
+  validate-course.js   # Checks a generated course.conf.js (run with Node, not copied to the target)
 ```
 
 ## How To Use This Skill
@@ -87,7 +90,7 @@ framework/
 ### Step 1: Copy Framework
 
 ```bash
-cp -r skills/axesom/framework/ <target-directory>/
+cp -r <path-to-this-skill>/framework/. <target-directory>/
 ```
 
 ### Step 2: Read the User's Documents
@@ -96,6 +99,10 @@ Read all provided PDFs/documents thoroughly. Extract:
 - Chapter titles and section headers
 - Key definitions and theorems
 - Formulas (use LaTeX notation with $...$)
+
+**LaTeX inside JS strings:** every backslash must be doubled. Write `"$\frac{1}{2}$"`, not `"$rac{1}{2}$"`:
+a single ``, ``, `	`, ``, `` or `
+` is turned into an invisible control character and the formula breaks.
 - Examples and exercises
 
 ### Step 3: Generate course.conf.js
@@ -123,11 +130,33 @@ const COURSE_CONFIG = {
 
   beginner: [ /* ... */ ],
   medium: [ /* ... */ ],
-  advanced: [ /* ... */ ]
+  advanced: [ /* ... */ ],
+
+  // Optional study plan, shown in the Calendar view
+  schedule: [
+    { day: "Mon 19 May", course: "Back Knowledge", module: "Matrix Basics", hours: 2, rest: false },
+    { day: "Sun 25 May", course: "", module: "", hours: 0, rest: true }
+  ]
 };
 ```
 
-### Step 4: Configuration Reference
+The app reads exactly these keys: `courseName`, `back`, `beginner`, `medium`, `advanced` and `schedule`.
+`courseName` is shown in the top bar, the browser tab and the share card. `course` in a schedule entry must be
+one of `Back Knowledge`, `Beginner`, `Medium`, `Advanced`.
+
+### Step 4: Validate
+
+If Node.js is available, run the validator and fix every `ERROR` before finishing:
+
+```bash
+node <path-to-this-skill>/tools/validate-course.js <target-directory>/course.conf.js
+```
+
+It checks the step pattern, the 3 options and answer indexes, emojis, title length, the schedule, and
+LaTeX backslashes that were not doubled. Without Node, go through the Quality Checklist in `PROMPT.md` by hand.
+In the browser, steps the app cannot use are skipped and listed in the console as `[Axesom] course.conf.js problems`.
+
+### Step 5: Configuration Reference
 
 By default, the framework's `index.html` references the `course.conf.js` file at the root directory:
 ```html
@@ -135,7 +164,7 @@ By default, the framework's `index.html` references the `course.conf.js` file at
 ```
 If you decide to rename this file or place it in a subdirectory, update this script source reference in `index.html`.
 
-### Step 5: Open in Browser
+### Step 6: Open in Browser
 
 The app is fully standalone and requires no build steps or local server. Simply open `index.html` in any browser to launch the gamified platform.
 

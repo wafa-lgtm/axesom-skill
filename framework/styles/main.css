@@ -759,3 +759,6 @@ input:checked + .slider:before { transform: translateX(22px); }
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .courses-grid { grid-template-columns: 1fr; }
 }
+
+/* Shown on the map when the course config is missing or a level is empty */
+.course-error { max-width: 480px; text-align: center; font-weight: 700; color: var(--muted-foreground); line-height: 1.5; }

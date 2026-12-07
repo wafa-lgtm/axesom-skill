@@ -43,7 +43,7 @@ I need you to generate a complete gamified revision platform for my course.
    - Include examples, deep explanations, analogies, and proofs.
    - If the content is weak or short, you have failed.
 
-6. Generate a `schedule` list in the conf file based on my available time.
+6. Generate a `schedule` array inside `COURSE_CONFIG` based on my available time.
    The schedule should cover ALL 4 courses in order (back → beginner →
    medium → advanced). Each entry looks like:
    ```js
@@ -58,6 +58,9 @@ I need you to generate a complete gamified revision platform for my course.
    without modification. Only generate `course.conf.js`.
 
 8. Use Lucide icon names for module icons (e.g., "calculator", "brain", "layers")
+   The file must define `const COURSE_CONFIG = { courseName, back, beginner, medium, advanced, schedule }`.
+   Double every LaTeX backslash inside JS strings (`\frac`, not `rac`).
+   When done, run `node tools/validate-course.js course.conf.js` and fix every error.
 9. No emojis anywhere - the platform uses icons only
 10. Keep module titles short (2-3 words) so they fit in map circles
 ```
@@ -100,5 +103,7 @@ Before outputting the conf file, verify:
 - [ ] Schedule covers all courses in order
 - [ ] Schedule has rest days on Sundays
 - [ ] No emojis used anywhere
-- [ ] LaTeX uses $...$ syntax
+- [ ] LaTeX uses $...$ syntax, with every backslash doubled in JS strings (`\frac`)
 - [ ] `courseName` is set correctly
+- [ ] The file defines `const COURSE_CONFIG` with `back`, `beginner`, `medium`, `advanced` and `schedule`
+- [ ] `node tools/validate-course.js course.conf.js` reports 0 errors

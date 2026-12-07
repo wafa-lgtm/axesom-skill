@@ -1,8 +1,73 @@
 // ============================================
+// AXES - Course config loading
+// ============================================
+const MODES = ['back', 'beginner', 'medium', 'advanced'];
+const MODE_LABELS = { back: 'Back Knowledge', beginner: 'Beginner', medium: 'Medium', advanced: 'Advanced' };
+
+// Reads the course from course.conf.js. The documented format is
+// `const COURSE_CONFIG = { courseName, back, beginner, medium, advanced, schedule }`.
+// The older `window.allCourseData` / `window.COURSE_SCHEDULE` globals are still accepted.
+function loadCourseConfig() {
+  let raw = null;
+  if (typeof COURSE_CONFIG !== 'undefined') raw = COURSE_CONFIG;
+  else if (window.COURSE_CONFIG) raw = window.COURSE_CONFIG;
+  else if (window.allCourseData) raw = Object.assign({}, window.allCourseData, { schedule: window.COURSE_SCHEDULE });
+
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'No course found. course.conf.js must define <code>const COURSE_CONFIG = { ... }</code>.' };
+  }
+
+  const problems = [];
+  const data = {};
+  MODES.forEach(mode => {
+    const modules = Array.isArray(raw[mode]) ? raw[mode] : [];
+    if (!Array.isArray(raw[mode])) problems.push(`"${mode}" is missing or not an array`);
+    data[mode] = modules
+      .filter((mod, mi) => {
+        const ok = mod && Array.isArray(mod.steps);
+        if (!ok) problems.push(`${mode}[${mi}] has no steps array, skipped`);
+        return ok;
+      })
+      .map((mod, mi) => ({
+        id: mod.id || `${mode}-${mi + 1}`,
+        title: mod.title || `Module ${mi + 1}`,
+        icon: mod.icon || 'book-open',
+        steps: mod.steps.filter((step, si) => {
+          const where = `${mode} > "${mod.title || mi}" > step ${si + 1}`;
+          if (!step || !['info', 'quiz', 'exam'].includes(step.type)) {
+            problems.push(`${where}: unknown type "${step && step.type}", skipped`);
+            return false;
+          }
+          if (step.type === 'info') return true;
+          const opts = step.options;
+          const validAnswer = Array.isArray(opts) && Number.isInteger(step.answer) && step.answer >= 0 && step.answer < opts.length;
+          if (!step.question || !Array.isArray(opts) || opts.length < 2 || !validAnswer) {
+            problems.push(`${where}: needs a question, 2+ options and an answer index inside the options, skipped`);
+            return false;
+          }
+          return true;
+        })
+      }))
+      .filter(mod => mod.steps.length > 0);
+  });
+
+  const schedule = Array.isArray(raw.schedule) ? raw.schedule : [];
+  if (problems.length) console.warn('[Axesom] course.conf.js problems:\n- ' + problems.join('\n- '));
+
+  return { ok: true, courseName: raw.courseName || 'My Course', data, schedule, problems };
+}
+
+const COURSE = loadCourseConfig();
+window.allCourseData = COURSE.ok ? COURSE.data : { back: [], beginner: [], medium: [], advanced: [] };
+window.COURSE_SCHEDULE = COURSE.ok ? COURSE.schedule : [];
+let courseData = window.allCourseData.beginner;
+
+// ============================================
 // AXES - State
 // ============================================
 let currentModeStr = 'beginner';
 let unlockedIndices = { back: 0, beginner: 0, medium: 0, advanced: 0 };
+let lastStudyDate = "";
 let unlockedIndex = 0;
 let streak = 0;
 let totalXP = 0;
@@ -43,7 +108,9 @@ function init() {
   const saved = localStorage.getItem('axes_state');
   if (saved) {
     const p = JSON.parse(saved);
-    unlockedIndices = p.unlockedIndices || { back: 0, beginner: p.unlockedIndex || 0, advanced: 0 };
+    unlockedIndices = Object.assign({ back: 0, beginner: 0, medium: 0, advanced: 0 },
+      p.unlockedIndices || { beginner: p.unlockedIndex || 0 });
+    lastStudyDate = p.lastStudyDate || "";
     currentModeStr = p.currentModeStr || 'beginner';
     unlockedIndex = unlockedIndices[currentModeStr] || 0;
     streak = p.streak || 0;
@@ -60,6 +127,17 @@ function init() {
     isNavCollapsed = !!p.isNavCollapsed;
   }
   
+  // A streak only survives if the student studied today or yesterday
+  if (lastStudyDate && daysBetween(lastStudyDate, todayKey()) > 1) streak = 0;
+  if (!MODES.includes(currentModeStr)) currentModeStr = 'beginner';
+
+  applyCourseInfo();
+  if (!COURSE.ok) {
+    document.getElementById('map-canvas').innerHTML = `<div class="settings-card course-error">${COURSE.error}</div>`;
+    lucide.createIcons();
+    return;
+  }
+
   // Set inputs to saved state
   document.getElementById('input-name').value = userName;
   document.getElementById('input-pic').value = profilePic;
@@ -81,9 +159,43 @@ function saveState() {
   localStorage.setItem('axes_state', JSON.stringify({
     unlockedIndices, currentModeStr, unlockedIndex, streak, totalXP, correctAnswers, totalAnswers,
     userName, isLight, colorTheme, customColor, hearts, maxHearts,
-    profilePic, isNavCollapsed
+    profilePic, isNavCollapsed, lastStudyDate
   }));
   updateAllStats();
+}
+
+function todayKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function daysBetween(a, b) {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+
+// Counts days in a row with at least one finished module, not modules finished.
+function recordStudyDay() {
+  const today = todayKey();
+  if (lastStudyDate === today) return;
+  streak = (lastStudyDate && daysBetween(lastStudyDate, today) === 1) ? streak + 1 : 1;
+  lastStudyDate = today;
+}
+
+function modulesCompleted() {
+  return MODES.reduce((sum, m) => sum + Math.min(unlockedIndices[m] || 0, (window.allCourseData[m] || []).length), 0);
+}
+
+// Puts the course name and module counts from course.conf.js into the page.
+function applyCourseInfo() {
+  const name = COURSE.courseName || 'My Course';
+  document.title = `Axes - ${name}`;
+  const shareCourse = document.querySelector('.share-course');
+  if (shareCourse) shareCourse.innerText = name;
+  MODES.forEach(m => {
+    const el = document.getElementById(m + '-count');
+    if (el) el.innerText = (window.allCourseData[m] || []).length;
+  });
 }
 
 // ============================================
@@ -183,7 +295,8 @@ function updateAllStats() {
   
   document.getElementById('stat-streak').innerText = streak;
   document.getElementById('stat-xp').innerText = totalXP;
-  document.getElementById('stat-modules').innerText = unlockedIndex;
+  unlockedIndices[currentModeStr] = unlockedIndex;
+  document.getElementById('stat-modules').innerText = modulesCompleted();
 
   let acc = totalAnswers > 0 ? Math.round((correctAnswers / totalAnswers) * 100) : 0;
   document.getElementById('stat-accuracy').innerText = acc + "%";
@@ -283,25 +396,19 @@ function switchCourseMode(mode, el) {
   document.getElementById('view-learn').classList.add('active');
 
   // Update top bar title
-  const titles = {
-    'back': 'Probability L2 - Back Knowledge',
-    'beginner': 'Probability L2 - Beginner',
-    'medium': 'Probability L2 - Medium',
-    'advanced': 'Probability L2 - Advanced'
-  };
   const icons = {
     'back': 'book-key',
     'beginner': 'graduation-cap',
     'medium': 'book-open',
     'advanced': 'microscope'
   };
-  const title = titles[mode] || 'Probability L2';
+  const title = `${COURSE.courseName} - ${MODE_LABELS[mode] || mode}`;
   const icon = icons[mode] || 'book-open';
   
   const badge = document.querySelector('.section-badge');
   badge.innerHTML = `<i data-lucide="${icon}" style="width:20px;height:20px;"></i> <span id="top-bar-title">${title}</span>`;
   
-  window.courseData = window.allCourseData[mode] || window.allCourseData.beginner;
+  courseData = window.allCourseData[mode] || [];
   
   // Re-render map and quests
   renderMap();
@@ -314,53 +421,65 @@ function switchCourseMode(mode, el) {
 function generateCalendar() {
   const output = document.getElementById('calendar-output');
   const modeColors = { 'Back Knowledge': 'var(--primary)', 'Beginner': 'var(--secondary)', 'Medium': '#ff9800', 'Advanced': '#e91e63' };
-  
-  // Check if schedule is pre-generated in conf
-  const confSchedule = window.COURSE_SCHEDULE || [];
-  
-  if (confSchedule.length > 0) {
-    renderScheduleTable(confSchedule, modeColors, output);
-    return;
-  }
-  
-  // Fallback: dynamic generation
   const targetDate = document.getElementById('calendar-target-date').value;
   const hoursPerDay = parseInt(document.getElementById('calendar-hours').value) || 2;
-  
+  const confSchedule = window.COURSE_SCHEDULE || [];
+
+  // No date picked: show the schedule the agent wrote into course.conf.js, if any
   if (!targetDate) {
+    if (confSchedule.length > 0) { renderScheduleTable(confSchedule, modeColors, output); return; }
     output.innerHTML = '<div class="settings-card" style="color:var(--danger);">Please select a target date, or ask the agent to generate a schedule in course.conf.js.</div>';
     return;
   }
-  
-  const today = new Date();
-  const target = new Date(targetDate);
-  const totalDays = Math.max(1, Math.ceil((target - today) / 86400000));
-  
-  const allModes = ['back', 'beginner', 'medium', 'advanced'];
-  const modeLabels = { back: 'Back Knowledge', beginner: 'Beginner', medium: 'Medium', advanced: 'Advanced' };
-  const allModules = [];
-  allModes.forEach(m => {
-    (window.allCourseData[m] || []).forEach(mod => {
-      allModules.push({ course: modeLabels[m], module: mod.title });
-    });
-  });
-  
-  if (allModules.length === 0) { output.innerHTML = '<div class="settings-card">No course data.</div>'; return; }
-  
-  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const generated = [];
-  let ptr = 0;
-  for (let d = 0; d < totalDays; d++) {
-    const date = new Date(today.getTime() + d * 86400000);
-    const dayStr = dayNames[date.getDay()] + ' ' + date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-    if (date.getDay() === 0) {
-      generated.push({ day: dayStr, course: '', module: '', hours: 0, rest: true });
-    } else {
-      const m = allModules[ptr % allModules.length];
-      generated.push({ day: dayStr, course: m.course, module: m.module, hours: hoursPerDay, rest: false });
-      ptr++;
-    }
+
+  // Parse as a local date (new Date('YYYY-MM-DD') is UTC and can land on the previous day)
+  const [ty, tm, td] = targetDate.split('-').map(Number);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(ty, tm - 1, td);
+  const totalDays = Math.round((target - today) / 86400000);
+  if (totalDays < 1) {
+    output.innerHTML = '<div class="settings-card" style="color:var(--danger);">The target date must be after today.</div>';
+    return;
   }
+
+  const allModules = [];
+  MODES.forEach(m => {
+    (window.allCourseData[m] || []).forEach(mod => allModules.push({ course: MODE_LABELS[m], module: mod.title }));
+  });
+  if (allModules.length === 0) { output.innerHTML = '<div class="settings-card">No course data.</div>'; return; }
+
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const days = [];
+  for (let d = 0; d < totalDays; d++) {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + d);
+    days.push({ date, label: dayNames[date.getDay()] + ' ' + date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) });
+  }
+  // Sundays are rest days, unless that leaves no study day at all
+  let studyDays = days.filter(d => d.date.getDay() !== 0);
+  if (studyDays.length === 0) studyDays = days;
+
+  // Every module gets a slot: several per day when time is short, review passes when there is time to spare
+  const perDay = studyDays.map(() => []);
+  const slots = Math.max(allModules.length, studyDays.length);
+  for (let i = 0; i < slots; i++) {
+    const dayIdx = Math.floor(i * studyDays.length / slots);
+    const m = allModules[i % allModules.length];
+    perDay[dayIdx].push({ course: m.course, module: i >= allModules.length ? m.module + ' (review)' : m.module });
+  }
+
+  const generated = days.map(d => {
+    const idx = studyDays.indexOf(d);
+    if (idx === -1) return { day: d.label, course: '', module: '', hours: 0, rest: true };
+    const mods = perDay[idx];
+    return {
+      day: d.label,
+      course: [...new Set(mods.map(m => m.course))].join(' + '),
+      module: mods.map(m => m.module).join(', '),
+      hours: hoursPerDay,
+      rest: false
+    };
+  });
   renderScheduleTable(generated, modeColors, output);
 }
 
@@ -420,6 +539,12 @@ function renderMap() {
   if (!canvas) return;
   canvas.innerHTML = '';
 
+  if (courseData.length === 0) {
+    canvas.innerHTML = `<div class="settings-card course-error">This level has no modules yet.</div>`;
+    renderRightQuests();
+    return;
+  }
+
   courseData.forEach((mod, idx) => {
     const isCompleted = idx < unlockedIndex;
     const isUnlocked = idx === unlockedIndex;
@@ -458,16 +583,17 @@ function renderRightQuests() {
 
   const acc = totalAnswers > 0 ? Math.round((correctAnswers / totalAnswers) * 100) : 0;
   const xpPct = Math.min(100, Math.round((totalXP / 50) * 100));
-  const modPct = Math.min(100, Math.round((unlockedIndex / 3) * 100));
-  const coursePct = Math.round((unlockedIndex / courseData.length) * 100);
+  const doneModules = modulesCompleted();
+  const modPct = Math.min(100, Math.round((doneModules / 3) * 100));
+  const coursePct = courseData.length ? Math.round((Math.min(unlockedIndex, courseData.length) / courseData.length) * 100) : 0;
   const streakPct = Math.min(100, (streak / 3) * 100);
 
   const quests = [
     { icon: 'zap', color: 'var(--secondary)', name: 'Earn 50 XP', pct: xpPct, text: `${Math.min(totalXP,50)}/50` },
     { icon: 'target', color: 'var(--primary)', name: '90% accuracy', pct: Math.min(100, Math.round(acc / 90 * 100)), text: `${acc}%` },
-    { icon: 'trophy', color: 'var(--gold)', name: '3 modules', pct: modPct, text: `${Math.min(unlockedIndex,3)}/3` },
+    { icon: 'trophy', color: 'var(--gold)', name: '3 modules', pct: modPct, text: `${Math.min(doneModules,3)}/3` },
     { icon: 'flame', color: '#ff9600', name: '3 day streak', pct: streakPct, text: `${Math.min(streak,3)}/3` },
-    { icon: 'book-open', color: 'var(--primary)', name: 'Course', pct: coursePct, text: `${unlockedIndex}/${courseData.length}` },
+    { icon: 'book-open', color: 'var(--primary)', name: 'Course', pct: coursePct, text: `${Math.min(unlockedIndex, courseData.length)}/${courseData.length}` },
   ];
 
   container.innerHTML = `<div class="rq-title">Daily Quests</div>` +
@@ -549,7 +675,8 @@ function renderStep() {
   const mod = courseData[currentModuleIndex];
 
   if (currentStepIndex >= mod.steps.length) {
-    if (currentModuleIndex === unlockedIndex) { unlockedIndex++; streak++; }
+    if (currentModuleIndex === unlockedIndex) unlockedIndex++;
+    recordStudyDay();
     totalXP += 10;
     if (examTimer) { clearInterval(examTimer); examTimer = null; }
     document.getElementById('timer-container').style.display = 'none';
@@ -617,8 +744,9 @@ function renderStep() {
       if (examTimeLeft <= 0) {
         clearInterval(examTimer);
         examTimer = null;
-        loseHeart();
         quizAnswered = true;
+        totalAnswers++;
+        loseHeart();
         const opts = document.querySelectorAll('.quiz-option');
         opts.forEach(o => o.style.pointerEvents = 'none');
         opts[step.answer].classList.add('correct');
